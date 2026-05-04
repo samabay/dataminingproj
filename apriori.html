@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apriori Algorithm</title>
+    
+    <!--  for Excel file processing -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background: white;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        textarea {
+            width: 100%;
+            height: 150px;
+            padding: 10px;
+            font-family: 'Times New Roman', Times, serif;
+            font-size: 16px;
+            margin: 10px 0;
+        }
+        .param {
+            margin: 15px 0;
+        }
+        .param label {
+            font-weight: bold;
+        }
+        input {
+            padding: 5px;
+            width: 80px;
+            margin-left: 10px;
+        }
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        .iteration {
+            margin: 30px 0;
+            border: 1px solid #ccc;
+            padding: 15px;
+        }
+        
+        .iteration-title {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            background: #f0f0f0;
+            padding: 8px;
+        }
+        .error {
+            color: red;
+            margin: 10px 0;
+            padding: 10px;
+            background: #ffeeee;
+            border: 1px solid red;
+        }
+        .file-upload-section {
+            border-top: 1px solid #ccc;
+            padding-top: 15px;
+            margin-top: 10px;
+        }
+        .file-info {
+            font-size: 12px;
+            color: #666;
+            margin-top: 5px;
+        }
+        .btn-secondary {
+            background: #28a745;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Apriori Algorithm</h2>
+        
+        <div> <!--sample lel transactions-->
+            <label>Transactions (Each transaction in a line, put commas):</label><br>
+            <textarea id="transactions" placeholder="Cola,Milk,Coffee&#10;Cola,Coffee&#10;">
+Cola,Nuts,Diaper
+Cola,Coffee,Diaper
+Cola,Diaper,Eggs
+Nuts,Eggs,Milk
+Nuts,Coffee,Diaper,Eggs,Milk
+</textarea>
+        </div>
+        
+        <div class="param"> <!--min support mn 0-10-->
+            <label>Minimum Support (0 to 10):</label>
+            <input type="number" id="minSupport" value="2" step="1" min="0" max="10">
+        </div>
+        
+        <div class="param"> <!--run w clear buttons-->
+            <button onclick="runApriori()">Run</button>
+            <button onclick="clearTransactions()" class="btn-secondary">Clear</button>
+        </div>
+        
+        <!-- Excel/CSV File Upload Section -->
+        <div class="file-upload-section">
+            <label>Load Transactions from Excel/CSV:</label><br>
+            <input type="file" id="fileUpload" accept=".xlsx, .xls, .csv, .txt">
+            <button onclick="loadExcelFile()">Load File</button>
+            <div class="file-info">
+                Supported formats: Excel (.xlsx, .xls), CSV (.csv), Text (.txt)<br>
+                <strong>Format options:</strong>
+                <ul style="margin: 5px 0; padding-left: 20px;">
+                    <li>One column: Each row is a transaction (items comma-separated)</li>
+                    <li>Multiple columns: Each column is an item in the transaction</li>
+                </ul>
+            </div>
+        </div>
+        
+        <div id="error" class="error" style="display:none;"></div>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        <!--file upload and running-->
+        function loadExcelFile() {
+            const fileInput = document.getElementById('fileUpload');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('❌ Please select a file first');
+                return;
+            }
+            
+            const fileName = file.name.toLowerCase();
+            const reader = new FileReader();
+            
+            // Show loading message
+            document.getElementById('results').innerHTML = '<div style="margin: 20px 0;">📖 Loading file...</div>';
+            
+            reader.onload = function(e) {
+                try {
+                    let transactions = [];
+                    
+                    if (fileName.endsWith('.csv') || fileName.endsWith('.txt')) {
+                        // Handle CSV/TXT files
+                        const text = e.target.result;
+                        const lines = text.split('\n');
+                        
+                        for (let line of lines) {
+                            line = line.trim();
+                            if (line) {
+                                // Check if line already has commas (transaction format)
+                                if (line.includes(',')) {
+                                    transactions.push(line);
+                                } else {
+                                    // Single item transaction
+                                    transactions.push(line);
+                                }
+                            }
+                        }
+                        
+                    } else if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
+                        // Handle Excel files
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, {type: 'array'});
+                        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1});
+                        
+                        for (let row of rows) {
+                            if (!row || row.length === 0) continue;
+                            
+                            // Check if it's single column with comma values
+                            if (row.length === 1 && row[0] && typeof row[0] === 'string' && row[0].includes(',')) {
+                                // Format A: One column with commas
+                                transactions.push(row[0]);
+                            } 
+                            // Check if it's multiple columns
+                            else if (row.length > 1) {
+                                const items = row.filter(cell => cell && cell.toString().trim());
+                                if (items.length > 0) {
+                                    transactions.push(items.join(','));
+                                }
+                            }
+                            // Single column with single item
+                            else if (row.length === 1 && row[0]) {
+                                transactions.push(row[0].toString());
+                            }
+                        }
+                    } else {
+                        alert('❌ Unsupported file format. Please use .xlsx, .xls, .csv, or .txt files');
+                        return;
+                    }
+                    
+                    if (transactions.length === 0) {
+                        alert('❌ No valid transactions found in file');
+                        return;
+                    }
+                    
+                    // Update textarea with loaded transactions
+                    document.getElementById('transactions').value = transactions.join('\n');
+                    alert(`Successfully loaded ${transactions.length} transactions from ${file.name}`);
+                    
+                    // Clear results area
+                    document.getElementById('results').innerHTML = '';
+                    document.getElementById('error').style.display = 'none';
+                    
+                } catch (error) {
+                    alert('Error reading file: ' + error.message);
+                    document.getElementById('results').innerHTML = '';
+                }
+            };
+            
+            if (fileName.endsWith('.csv') || fileName.endsWith('.txt')) {
+                reader.readAsText(file);
+            } else {
+                reader.readAsArrayBuffer(file);
+            }
+        }
+        
+        function clearTransactions() {
+            document.getElementById('transactions').value = '';
+            document.getElementById('results').innerHTML = '';
+            document.getElementById('error').style.display = 'none';
+        }
+        
+        //APRIORI FUNCTIONS
+        
+        function getTransactions() {
+            const text = document.getElementById('transactions').value;
+            const lines = text.split('\n');
+            const transactions = [];
+            
+            for (let line of lines) {
+                line = line.trim();
+                if (line) {
+                    const items = line.split(',').map(item => item.trim()).filter(item => item);
+                    if (items.length > 0) {
+                        transactions.push(items);
+                    }
+                }
+            }
+            return transactions;
+        }
+        
+        function getSupportCount(itemset, transactions) {
+            let count = 0;
+            const itemsetSet = new Set(itemset);
+            
+            for (let transaction of transactions) {
+                const transactionSet = new Set(transaction);
+                let hasAll = true;
+                for (let item of itemsetSet) {
+                    if (!transactionSet.has(item)) {
+                        hasAll = false;
+                        break;
+                    }
+                }
+                if (hasAll) count++;
+            }
+            return count;
+        }
+        
+        function generateCandidates(frequentItemsets, k) {
+            const candidates = new Map();
+            const itemsets = Array.from(frequentItemsets.keys());
+            
+            for (let i = 0; i < itemsets.length; i++) {
+                for (let j = i + 1; j < itemsets.length; j++) {
+                    const itemset1 = itemsets[i].split(',').sort();
+                    const itemset2 = itemsets[j].split(',').sort();
+                    
+                    let joinable = true;
+                    for (let m = 0; m < k - 2; m++) {
+                        if (itemset1[m] !== itemset2[m]) {
+                            joinable = false;
+                            break;
+                        }
+                    }
+                    
+                    if (joinable) {
+                        const newItemset = [...new Set([...itemset1, ...itemset2])].sort();
+                        if (newItemset.length === k) {
+                            const key = newItemset.join(',');
+                            if (!candidates.has(key)) {
+                                candidates.set(key, newItemset);
+                            }
+                        }
+                    }
+                }
+            }
+            return candidates;
+        }
+        
+        function apriori(transactions, minSupportCount) {
+            const allIterations = [];
+            const numTransactions = transactions.length;
+            
+            // Find frequent 1-itemsets
+            let itemCounts = new Map();
+            for (let transaction of transactions) {
+                for (let item of transaction) {
+                    itemCounts.set(item, (itemCounts.get(item) || 0) + 1);
+                }
+            }
+            
+            let frequentItemsets = new Map();
+            const iteration1 = [];
+            for (let [item, count] of itemCounts) {
+                iteration1.push({
+                    itemset: [item],
+                    count: count,
+                    support: (count / numTransactions).toFixed(3)
+                });
+                if (count >= minSupportCount) {
+                    frequentItemsets.set(item, count);
+                }
+            }
+            
+            allIterations.push({
+                k: 1,
+                candidates: iteration1,
+                frequent: Array.from(frequentItemsets.entries()).map(([item, count]) => ({
+                    itemset: [item],
+                    count: count,
+                    support: (count / numTransactions).toFixed(3)
+                }))
+            });
+            
+            // Continue for k=2,3,...
+            let k = 2;
+            while (frequentItemsets.size > 0 && k <= 10) {
+                const candidates = generateCandidates(frequentItemsets, k);
+                if (candidates.size === 0) break;
+                
+                const candidateList = [];
+                const newFrequentItemsets = new Map();
+                
+                for (let [key, itemset] of candidates) {
+                    const count = getSupportCount(itemset, transactions);
+                    candidateList.push({
+                        itemset: itemset,
+                        count: count,
+                        support: (count / numTransactions).toFixed(3)
+                    });
+                    if (count >= minSupportCount) {
+                        newFrequentItemsets.set(key, count);
+                    }
+                }
+                
+                allIterations.push({
+                    k: k,
+                    candidates: candidateList,
+                    frequent: Array.from(newFrequentItemsets.entries()).map(([key, count]) => ({
+                        itemset: key.split(','),
+                        count: count,
+                        support: (count / numTransactions).toFixed(3)
+                    }))
+                });
+                
+                frequentItemsets = newFrequentItemsets;
+                k++;
+            }
+            
+            return allIterations;
+        }
+        
+        function displayTable(items, showSupport = true) {
+            if (!items || items.length === 0) {
+                return '<div style="margin: 10px 0; padding: 10px; background: #f9f9f9;">No itemsets found</div>';
+            }
+            
+            let html = '<table border="1" style="border-collapse: collapse; width: 100%;">';
+            html += '<thead><tr style="background-color: #f2f2f2;">';
+            html += '<th style="padding: 8px; text-align: left;">Itemset</th>';
+            html += '<th style="padding: 8px; text-align: left;">Count</th>';
+            if (showSupport) html += '<th style="padding: 8px; text-align: left;">Support</th>';
+            html += '</tr></thead><tbody>';
+            
+            for (let item of items) {
+                let itemsetStr = '';
+                if (Array.isArray(item.itemset)) {
+                    itemsetStr = '{' + item.itemset.join(', ') + '}';
+                } else if (typeof item.itemset === 'string') {
+                    itemsetStr = '{' + item.itemset + '}';
+                } else {
+                    itemsetStr = '{' + item.itemset + '}';
+                }
+                
+                html += '<tr>';
+                html += '<td style="padding: 8px;">' + itemsetStr + '</td>';
+                html += '<td style="padding: 8px;">' + item.count + '</td>';
+                if (showSupport) html += '<td style="padding: 8px;">' + item.support + '</td>';
+                html += '</tr>';
+            }
+            html += '</tbody></table>';
+            return html;
+        }
+        
+        function runApriori() {
+            // Hide error
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('results').innerHTML = '<div style="margin: 20px 0;">⏳ Processing transactions...</div>';
+            
+            setTimeout(() => {
+                try {
+                    const transactions = getTransactions();
+                    if (transactions.length === 0) {
+                        throw new Error('Please enter at least one valid transaction.');
+                    }
+                    
+                    let minSupport = parseInt(document.getElementById('minSupport').value);
+                    if (isNaN(minSupport) || minSupport < 0) {
+                        throw new Error('Minimum support must be a number greater than or equal to 0.');
+                    }
+                    
+                    if (minSupport > transactions.length) {
+                        throw new Error(`Minimum support (${minSupport}) cannot be greater than total transactions (${transactions.length}).`);
+                    }
+                    
+                    const iterations = apriori(transactions, minSupport);
+                    
+                    // Display results
+                    let html = '';
+                    html += `<h3>Results (Min Support = ${minSupport} out of ${transactions.length} transactions)</h3>`;
+                    html += `<hr>`;
+                    
+                    for (let iter of iterations) {
+                        html += `<div class="iteration">`;
+                        html += `<div class="iteration-title">Iteration ${iter.k}: ${iter.k}-Itemsets</div>`;
+                        
+                        html += `<h4>Itemsets:</h4>`;
+                        html += displayTable(iter.candidates, true);
+                        
+                        html += `<h4>Frequent Itemsets (support ≥ ${minSupport}):</h4>`;
+                        html += displayTable(iter.frequent, true);
+                        
+                        html += `</div>`;
+                        html += `<hr>`;
+                    }
+                    
+                    if (iterations.length === 0 || (iterations.length === 1 && iterations[0].frequent.length === 0)) {
+                        html += `<div class="error" style="display:block;">No frequent itemsets found with minimum support = ${minSupport}</div>`;
+                    }
+                    
+                    document.getElementById('results').innerHTML = html;
+                    
+                } catch (error) {
+                    const errorDiv = document.getElementById('error');
+                    errorDiv.innerHTML = `Error: ${error.message}`;
+                    errorDiv.style.display = 'block';
+                    document.getElementById('results').innerHTML = '';
+                }
+            }, 100);
+        }
+    </script>
+</body>
+</html>
